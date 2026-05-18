@@ -422,6 +422,60 @@ impl Generator for Shell {
     }
 }
 
+enum StandaloneCommand {
+    Completions(Shell),
+    #[cfg(feature = "schema")]
+    GenerateSchema,
+    Thanks,
+}
+
+fn standalone_command_from_argv(args: &[String]) -> Option<StandaloneCommand> {
+    match args {
+        [arg] if *arg == "--thanks" => Some(StandaloneCommand::Thanks),
+        [arg] if *arg == "--generate-schema" => {
+            #[cfg(feature = "schema")]
+            {
+                Some(StandaloneCommand::GenerateSchema)
+            }
+            #[cfg(not(feature = "schema"))]
+            {
+                None
+            }
+        }
+        [flag, shell] if *flag == "--completions" => Shell::from_str(shell, true)
+            .ok()
+            .map(StandaloneCommand::Completions),
+        [arg] => arg
+            .strip_prefix("--completions=")
+            .and_then(|shell| Shell::from_str(shell, true).ok())
+            .map(StandaloneCommand::Completions),
+        _ => None,
+    }
+}
+
+fn run_standalone_command(command: StandaloneCommand) -> ExitCode {
+    match command {
+        StandaloneCommand::Completions(shell) => {
+            let mut cmd = App::command();
+            completions(shell, &mut cmd);
+            ExitCode::SUCCESS
+        }
+        #[cfg(feature = "schema")]
+        StandaloneCommand::GenerateSchema => {
+            println!("{}", config::schema::generate_schema());
+            ExitCode::SUCCESS
+        }
+        StandaloneCommand::Thanks => {
+            println!("zizmor's development is sustained by our generous sponsors:");
+            for (name, url) in THANKS {
+                let link = Link::new(name, url);
+                println!("🌈 {link}")
+            }
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 #[derive(Debug, Default, Copy, Clone, ValueEnum)]
 pub(crate) enum OutputFormat {
     /// cargo-style output.
@@ -1072,6 +1126,11 @@ async fn run(app: &mut App) -> Result<ExitCode, Error> {
 #[tokio::main]
 async fn main() -> ExitCode {
     human_panic::setup_panic!();
+
+    let argv: Vec<_> = env::args().skip(1).collect();
+    if let Some(command) = standalone_command_from_argv(&argv) {
+        return run_standalone_command(command);
+    }
 
     let mut app = App::parse();
 

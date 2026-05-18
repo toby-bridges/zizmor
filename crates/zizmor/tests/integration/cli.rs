@@ -1,4 +1,22 @@
 use crate::common::zizmor;
+use assert_cmd::{Command, cargo};
+
+#[test]
+fn test_completions_ignore_env_only_flags() -> anyhow::Result<()> {
+    let mut cmd = Command::new(cargo::cargo_bin!());
+    cmd.env_clear()
+        .env("GH_TOKEN", "lol")
+        .args(["--completions", "zsh"]);
+
+    let output = cmd.output()?;
+    assert_eq!(output.status.code(), Some(0));
+
+    let stdout = String::from_utf8(output.stdout)?;
+    assert!(stdout.contains("#compdef zizmor"));
+    assert!(String::from_utf8(output.stderr)?.is_empty());
+
+    Ok(())
+}
 
 /// Test that `-` reads a workflow from stdin.
 #[test]
