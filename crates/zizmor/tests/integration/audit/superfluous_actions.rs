@@ -33,3 +33,18 @@ fn test_superfluous_actions() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn test_superfluous_actions_self_hosted() -> anyhow::Result<()> {
+    insta::assert_snapshot!(
+        zizmor()
+            .input(input_under_test(
+                "self-hosted/superfluous-actions-self-hosted.yml"
+            ))
+            .args(["--persona=pedantic"])
+            .run()?,
+        @"No findings to report. Good job! (1 suppressed)"
+    );
+
+    Ok(())
+}

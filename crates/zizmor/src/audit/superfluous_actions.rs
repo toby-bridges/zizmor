@@ -1,13 +1,21 @@
 use std::sync::LazyLock;
 
-use github_actions_models::common::Uses;
+use github_actions_models::{
+    common::{Uses, expr::LoE},
+    workflow::job::RunsOn,
+};
 use subfeature::Subfeature;
 
 use crate::{
     audit::{Audit, AuditError, AuditLoadError, audit_meta},
     config::Config,
     finding::{Confidence, Finding, Persona, Severity},
-    models::{StepCommon, action::CompositeStep, uses::RepositoryUsesPattern, workflow::Step},
+    models::{
+        StepCommon,
+        action::CompositeStep,
+        uses::RepositoryUsesPattern,
+        workflow::{NormalJob, Step},
+    },
     state::AuditState,
 };
 
@@ -33,6 +41,14 @@ impl Audit for SuperfluousActions {
         step: &Step<'doc>,
         _config: &Config,
     ) -> Result<Vec<Finding<'doc>>, AuditError> {
+        // This audit is specifically about functionality that is already baked
+        // into GitHub-hosted runner images. On self-hosted runners we can't
+        // assume tools like `gh`, `jq`, or `rustup` are present, so flagging
+        // these actions becomes a false positive.
+        if job_may_be_self_hosted(step.job()) {
+            return Ok(vec![]);
+        }
+
         self.process_step(step).await
     }
 
@@ -150,6 +166,20 @@ static SUPERFLUOUS_ACTIONS: LazyLock<Vec<(RepositoryUsesPattern, &str, Persona, 
             ),
         ]
     });
+
+fn job_may_be_self_hosted(job: &NormalJob<'_>) -> bool {
+    match &job.runs_on {
+        LoE::Literal(RunsOn::Target(labels)) => {
+            labels.first().is_some_and(|label| label == "self-hosted")
+        }
+        LoE::Literal(RunsOn::Group { .. }) => true,
+        LoE::Expr(exp) => job.matrix().is_some_and(|matrix| {
+            matrix.expansions().iter().any(|expansion| {
+                exp.as_bare() == expansion.path && expansion.value.contains("self-hosted")
+            })
+        }),
+    }
+}
 
 impl SuperfluousActions {
     async fn process_step<'doc>(
